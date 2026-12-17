@@ -94,7 +94,7 @@ _wdt_code = (
     '\n/* miro: watchdog — hand the machine back to the loader instead of hanging in silence */\n'
     '#include <pexpert/pexpert.h>\n'
     '#include <kern/debug.h>\n'
-    '#include <kern/printf.h>\n'
+    '#include <kern/misc_protos.h>\n'
     '\n'
     'static uint64_t miro_wdt_start, miro_wdt_secs;\n'
     '\n'
