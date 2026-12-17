@@ -61,6 +61,9 @@ jobs:
         working-directory: hk
         run: ./xnu26/apply.sh
 
+      - name: miro 适配：关掉 K90 专属的 Adreno 830 寄存器探针
+        run: python3 miro-patch.py hk
+
       - name: 依赖第一步（公开源码 + Xcode 里的 iPhoneOS SDK）
         working-directory: hk
         run: ./xnu26/deps-macos.sh --stage1
