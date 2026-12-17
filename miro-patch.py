@@ -34,3 +34,22 @@ patch(os.path.join(root, 'xnu/files/iokit/Kernel/AnnibaleGPU.cpp'),
       'AnnibaleGPUStart(void)\n{\n',
       '\treturn false;\t/* miro: no Adreno 830 service on this phone */\n',
       'no Adreno 830 service')
+
+# ---- 观测补丁（mode=log 或 all 都打）：把 SMP 启动的每一步打到控制台 --------------------
+patch(os.path.join(root, 'xnu/files/osfmk/arm64/psci_smp.c'),
+      '\tos_atomic_store(&psci_smp_cpu_stage[cpu], PSCI_SMP_CPU_ASKED, release);',
+      '\tprintf("miro: CPU_ON cpu %d mpidr %#x entry %#llx hvc %u\\n", cpu, (unsigned)phys_id,\n'
+      '\t    (unsigned long long)entry, (unsigned)psci_smp_hvc);\n',
+      'miro: CPU_ON cpu ')
+patch(os.path.join(root, 'xnu/files/osfmk/arm64/psci_smp.c'),
+      '\tstatus = psci_call(PSCI_CPU_ON, phys_id, entry, 0);\n',
+      '\tprintf("miro: CPU_ON returned %lld\\n", (long long)status);\n',
+      'miro: CPU_ON returned')
+patch(os.path.join(root, 'xnu/files/iokit/Kernel/GenericARMPE.cpp'),
+      '\t\tcpus[master_cpu]->run();\n',
+      '\t\tIOLog("miro: running master cpu %u, %u cores registered\\n", master_cpu, count);\n',
+      'miro: running master cpu')
+patch(os.path.join(root, 'xnu/files/iokit/Kernel/GenericARMPE.cpp'),
+      '\t\t\t\tcpus[number]->run();\n',
+      '\t\t\t\tIOLog("miro: running cpu %u\\n", number);\n',
+      'miro: running cpu ')
