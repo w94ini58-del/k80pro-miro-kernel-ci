@@ -59,3 +59,17 @@ patch(os.path.join(root, 'xnu/files/iokit/Kernel/GenericARMPE.cpp'),
       '\t\t\t\tcpus[number]->run();\n',
       '\t\t\t\tIOLog("miro: running cpu %u\\n", number);\n',
       'miro: running cpu ')
+
+# ---- miro：IONVRAM（Apple 的 NVRAM 服务）在这里起不来 --------------------------------
+# 真机日志停在 IONVRAM.cpp:start:1447 的 DEBUG_ALWAYS("...") 之后，即 IODTNVRAM::start()
+# 一进门就卡住（super::start 里等一个永远不来的东西）。K80 Pro 没有 Apple 的 nvram 分区，
+# 这个服务对本机没有意义，用 boot-arg ionvram=0 直接短路，让启动继续往后走。
+patch(os.path.join(root, 'xnu/iokit/Kernel/IONVRAM.cpp'),
+      'IODTNVRAM::start(IOService *provider)\n{\n\tOSSharedPtr<OSNumber> version;\n\n'
+      '\tDEBUG_ALWAYS("...\\n");\n\n',
+      '\tint miro_skip_nvram = 0;\n'
+      '\tif (PE_parse_boot_argn("ionvram", &miro_skip_nvram, sizeof(miro_skip_nvram)) && miro_skip_nvram == 0) {\n'
+      '\t\tIOLog("miro: IODTNVRAM::start bypassed (ionvram=0)\\n");\n'
+      '\t\treturn false;\n'
+      '\t}\n\n',
+      'IODTNVRAM::start bypassed')
