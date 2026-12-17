@@ -1,0 +1,89 @@
+name: build-xnu-miro
+
+# 在 GitHub 的 macOS 26 云主机上编 hackios-xnu-kernel（XNU 12377 / Darwin 25.6），
+# 产物 mach.development.bcm2837 就是 mkimg.py --kernel 要的那个文件。
+# 公开仓库免费，标准 arm64 机器（Apple Silicon），一次约 15–40 分钟。
+
+on:
+  workflow_dispatch:
+    inputs:
+      machine:
+        description: 'MACHINE_CONFIG（默认 BCM2837，annibale/miro 都用它）'
+        default: 'BCM2837'
+        required: false
+      kernel_config:
+        description: 'KERNEL_CONFIG（DEVELOPMENT 才带符号，查 panic 必须用它）'
+        default: 'DEVELOPMENT'
+        required: false
+      no_wifi:
+        description: '跳过 ath12k Wi-Fi 驱动（miro 用不上，省时间）'
+        default: '1'
+        required: false
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 150
+
+    steps:
+      - name: 环境自检
+        run: |
+          sw_vers
+          xcodebuild -version
+          echo "iPhoneOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
+          echo "CPU: $(sysctl -n hw.ncpu) 核"
+          # XNU 的 makefile 要 GNU make 4+，macOS 自带的是 3.81
+          brew install make || brew link --overwrite make || true
+          echo "/opt/homebrew/opt/make/libexec/gnubin" >> "$GITHUB_PATH"
+
+      - name: 取内核源码树
+        run: |
+          # 上游 annibale 端口；xnuloader 的改动与内核无关，直接用官方 HEAD
+          git clone --depth 1 https://github.com/oosexgang/hackios-xnu-kernel.git hk
+          cd hk
+          git log -1 --format='%H %ad %s' --date=iso
+
+      - name: 拉 Apple xnu-12377.121.6 并打补丁
+        working-directory: hk
+        run: |
+          ./xnu26/apply.sh
+
+      - name: 依赖第一步（公开源码 + Xcode 里的 iPhoneOS SDK）
+        working-directory: hk
+        run: |
+          ./xnu26/deps-macos.sh --stage1
+
+      - name: 导出内核头文件
+        working-directory: hk
+        run: |
+          ./xnu26/build-macos.sh exporthdrs
+
+      - name: 依赖第二步（libfirehose_kernel.a / libpthread_kext.a）
+        working-directory: hk
+        run: |
+          ./xnu26/deps-macos.sh --stage2
+
+      - name: 编内核
+        working-directory: hk
+        env:
+          MACHINE: ${{ inputs.machine }}
+          KERNEL_CONFIG: ${{ inputs.kernel_config }}
+          NO_WIFI: ${{ inputs.no_wifi }}
+        run: |
+          ./xnu26/build-macos.sh
+
+      - name: 收集产物
+        run: |
+          mkdir -p dist
+          find hk -type f -name 'mach.*.bcm2837' -exec cp -v {} dist/ \;
+          find hk -type f -name '*.dSYM' -maxdepth 6 -exec cp -R {} dist/ \; || true
+          ls -l dist
+          shasum -a 256 dist/* || true
+
+      - name: 上传
+        uses: actions/upload-artifact@v4
+        with:
+          name: mach-kernel-${{ inputs.machine || 'BCM2837' }}-${{ inputs.kernel_config || 'DEVELOPMENT' }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
