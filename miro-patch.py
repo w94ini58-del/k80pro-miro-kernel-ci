@@ -50,10 +50,10 @@ patch(os.path.join(root, 'xnu/files/iokit/Kernel/GenericARMPE.cpp'),
       '\t\tIOLog("miro: running master cpu %u, %u cores registered\\n", master_cpu, count);\n',
       'miro: running master cpu')
 patch(os.path.join(root, 'xnu/files/iokit/Kernel/GenericARMPE.cpp'),
+      '\t\t\t\tif (later != 0 && ml_get_topology_info()->cpus[number].l2_access_penalty != 0) {\n'
       '\t\t\t\t\tcontinue;\n'
-      '\t\t\t\t}\n'
-      '\t\t\t\tcpus[number]->run();\n',
-      '',
+      '\t\t\t\t}\n',
+      '\t\t\t\tIOLog("miro: running cpu %u\\n", number);\n',
       'miro: running cpu ')
 patch(os.path.join(root, 'xnu/files/iokit/Kernel/GenericARMPE.cpp'),
       '\t\t\t\tcpus[number]->run();\n',
