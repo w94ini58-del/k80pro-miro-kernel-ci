@@ -81,3 +81,69 @@ if _c:
     print('miro-patch: IONVRAM bypass ->', _c[0])
 else:
     print('miro-patch: IONVRAM.cpp not found (xnu-src/*/iokit/Kernel)')
+# ---- miro：卡死看门狗 ------------------------------------------------------------------
+# try32/33/34 的教训：rc 里 exec 出去的程序（真 launchd）不退出，init 就卡在 wait4 上，
+# 内核再也拿不到"跑完"的机会，loader 的 USB 服务跟着停摆——日志一条都拿不回来，只能靠
+# 手机屏幕照片猜。这个看门狗在内核里自己数秒：从第一次进 cpu_idle / 第一次时钟中断开始，
+# 过了 mirowdt 秒（默认 80，mirowdt=0 关掉）还没走到结束，就主动 panic。
+# panic 会走 loader_fault_log()（这个 port 本来就有），把现场交给 loader；loader 那边的
+# 异常/fault 服务会重新枚举 USB 并保留 300 s，我们就能把整段内核日志拉回来。
+import glob as _glob2
+
+_wdt_code = (
+    '\n/* miro: watchdog — hand the machine back to the loader instead of hanging in silence */\n'
+    '#include <pexpert/pexpert.h>\n'
+    '#include <kern/debug.h>\n'
+    '#include <kern/printf.h>\n'
+    '\n'
+    'static uint64_t miro_wdt_start, miro_wdt_secs;\n'
+    '\n'
+    'void\n'
+    'miro_wdt_tick(void)\n'
+    '{\n'
+    '\tuint64_t now = __builtin_arm_rsr64("CNTVCT_EL0");\n'
+    '\tuint64_t freq = (uint64_t)gPEClockFrequencyInfo.timebase_frequency_hz;\n'
+    '\n'
+    '\tif (miro_wdt_start == 0) {\n'
+    '\t\tint secs = 80;\n'
+    '\t\tif (!PE_parse_boot_argn("mirowdt", &secs, sizeof(secs))) {\n'
+    '\t\t\tsecs = 80;\n'
+    '\t\t}\n'
+    '\t\tmiro_wdt_secs = (secs > 0) ? (uint64_t)secs : 0;\n'
+    '\t\tmiro_wdt_start = now | 1;\n'
+    '\t\treturn;\n'
+    '\t}\n'
+    '\tif (miro_wdt_secs != 0 && freq != 0 && (now - miro_wdt_start) / freq >= miro_wdt_secs) {\n'
+    '\t\tuint64_t secs = miro_wdt_secs;\n'
+    '\t\tmiro_wdt_secs = 0;\n'
+    '\t\tpanic("miro: no progress for %llu s (watchdog)", (unsigned long long)secs);\n'
+    '\t}\n'
+    '}\n')
+
+_cpu = _glob2.glob(os.path.join(root, 'xnu-src', '*', 'osfmk', 'arm64', 'cpu.c'))
+if _cpu:
+    patch(_cpu[0],
+          '#include <kern/machine.h>\n',
+          _wdt_code,
+          'miro_wdt_tick')
+    patch(_cpu[0],
+          'void __attribute__((noreturn))\ncpu_idle(void)\n{\n',
+          '\tmiro_wdt_tick();\n',
+          '\tmiro_wdt_tick();\n')
+    print('miro-patch: watchdog ->', _cpu[0])
+else:
+    print('miro-patch: cpu.c not found (xnu-src/*/osfmk/arm64)')
+
+_sleh = _glob2.glob(os.path.join(root, 'xnu-src', '*', 'osfmk', 'arm64', 'sleh.c'))
+if _sleh:
+    patch(_sleh[0],
+          'void sleh_irq(arm_saved_state_t *);\n',
+          '\nextern void miro_wdt_tick(void);\n',
+          'extern void miro_wdt_tick')
+    patch(_sleh[0],
+          '\tentropy_collect();\n',
+          '\tmiro_wdt_tick();\n',
+          '\tmiro_wdt_tick();\n')
+    print('miro-patch: watchdog tick in iglobal ->', _sleh[0])
+else:
+    print('miro-patch: sleh.c not found (xnu-src/*/osfmk/arm64)')
