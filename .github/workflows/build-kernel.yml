@@ -2,7 +2,7 @@ name: build-xnu-miro
 
 # 在 GitHub 的 macOS 26 云主机上编 hackios-xnu-kernel（XNU 12377 / Darwin 25.6），
 # 产物 mach.development.bcm2837 就是 mkimg.py --kernel 要的那个文件。
-# 公开仓库免费，标准 arm64 机器（Apple Silicon），一次约 15–40 分钟。
+# 公开仓库免费，标准 Apple Silicon 机器，一次约 20–50 分钟。
 
 on:
   workflow_dispatch:
@@ -23,7 +23,7 @@ on:
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 150
+    timeout-minutes: 180
 
     steps:
       - name: 环境自检
@@ -32,36 +32,38 @@ jobs:
           xcodebuild -version
           echo "iPhoneOS SDK: $(xcrun --sdk iphoneos --show-sdk-version)"
           echo "CPU: $(sysctl -n hw.ncpu) 核"
-          # XNU 的 makefile 要 GNU make 4+，macOS 自带的是 3.81
-          brew install make || brew link --overwrite make || true
-          echo "/opt/homebrew/opt/make/libexec/gnubin" >> "$GITHUB_PATH"
+          # build-macos.sh 里是 ${MAKE:-gmake}，XNU 的 makefile 要 GNU make 4+，macOS 自带 3.81
+          brew install make || true
+          command -v gmake || { echo "no gmake"; exit 1; }
+          gmake --version | head -1
 
-      - name: 取内核源码树
+      - name: 取内核源码树（已验证的提交，不是浮动 HEAD）
         run: |
-          # 上游 annibale 端口；xnuloader 的改动与内核无关，直接用官方 HEAD
-          git clone --depth 1 https://github.com/oosexgang/hackios-xnu-kernel.git hk
+          # 仓库改过名：oosexgang/hackios-xnu-kernel -> oosexgang/hakios-xnu-kernel
+          # c8102945 = 我们本地编译/上机验证过的那一份（k90-port 线）
+          git init -q hk
           cd hk
+          git remote add origin https://github.com/oosexgang/hakios-xnu-kernel.git
+          git fetch -q --depth 1 origin c8102945b3dde58a0210a275eac86b1642b3060b
+          git checkout -q FETCH_HEAD
           git log -1 --format='%H %ad %s' --date=iso
+          test -x xnu26/apply.sh
 
       - name: 拉 Apple xnu-12377.121.6 并打补丁
         working-directory: hk
-        run: |
-          ./xnu26/apply.sh
+        run: ./xnu26/apply.sh
 
       - name: 依赖第一步（公开源码 + Xcode 里的 iPhoneOS SDK）
         working-directory: hk
-        run: |
-          ./xnu26/deps-macos.sh --stage1
+        run: ./xnu26/deps-macos.sh --stage1
 
-      - name: 导出内核头文件
+      - name: 导出内核头文件（exporthdrs 和 installhdrs 两步都要）
         working-directory: hk
-        run: |
-          ./xnu26/build-macos.sh exporthdrs
+        run: ./xnu26/build-macos.sh exporthdrs installhdrs
 
       - name: 依赖第二步（libfirehose_kernel.a / libpthread_kext.a）
         working-directory: hk
-        run: |
-          ./xnu26/deps-macos.sh --stage2
+        run: ./xnu26/deps-macos.sh --stage2
 
       - name: 编内核
         working-directory: hk
@@ -69,21 +71,23 @@ jobs:
           MACHINE: ${{ inputs.machine }}
           KERNEL_CONFIG: ${{ inputs.kernel_config }}
           NO_WIFI: ${{ inputs.no_wifi }}
-        run: |
-          ./xnu26/build-macos.sh
+          BUILD_DSYM: '0'
+        run: ./xnu26/build-macos.sh
 
       - name: 收集产物
+        if: always()
         run: |
           mkdir -p dist
           find hk -type f -name 'mach.*.bcm2837' -exec cp -v {} dist/ \;
           find hk -type f -name '*.dSYM' -maxdepth 6 -exec cp -R {} dist/ \; || true
-          ls -l dist
-          shasum -a 256 dist/* || true
+          ls -l dist || true
+          shasum -a 256 dist/* 2>/dev/null | tee dist/SHA256SUMS || true
 
       - name: 上传
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: mach-kernel-${{ inputs.machine || 'BCM2837' }}-${{ inputs.kernel_config || 'DEVELOPMENT' }}
           path: dist/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 30
