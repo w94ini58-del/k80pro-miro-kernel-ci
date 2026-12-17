@@ -64,12 +64,20 @@ patch(os.path.join(root, 'xnu/files/iokit/Kernel/GenericARMPE.cpp'),
 # 真机日志停在 IONVRAM.cpp:start:1447 的 DEBUG_ALWAYS("...") 之后，即 IODTNVRAM::start()
 # 一进门就卡住（super::start 里等一个永远不来的东西）。K80 Pro 没有 Apple 的 nvram 分区，
 # 这个服务对本机没有意义，用 boot-arg ionvram=0 直接短路，让启动继续往后走。
-patch(os.path.join(root, 'xnu/iokit/Kernel/IONVRAM.cpp'),
-      'IODTNVRAM::start(IOService *provider)\n{\n\tOSSharedPtr<OSNumber> version;\n\n'
-      '\tDEBUG_ALWAYS("...\\n");\n\n',
-      '\tint miro_skip_nvram = 0;\n'
-      '\tif (PE_parse_boot_argn("ionvram", &miro_skip_nvram, sizeof(miro_skip_nvram)) && miro_skip_nvram == 0) {\n'
-      '\t\tIOLog("miro: IODTNVRAM::start bypassed (ionvram=0)\\n");\n'
-      '\t\treturn false;\n'
-      '\t}\n\n',
-      'IODTNVRAM::start bypassed')
+# 注意：IONVRAM.cpp 是 Apple 原树里的文件（apply.sh 铺到 xnu-src/xnu-12377.121.6/），
+# 不在 xnu/files/ 覆盖层里，所以这里直接改源码树。
+import glob as _glob
+_c = _glob.glob(os.path.join(root, 'xnu-src', '*', 'iokit', 'Kernel', 'IONVRAM.cpp'))
+if _c:
+    patch(_c[0],
+          'IODTNVRAM::start(IOService *provider)\n{\n\tOSSharedPtr<OSNumber> version;\n\n'
+          '\tDEBUG_ALWAYS("...\\n");\n\n',
+          '\tint miro_skip_nvram = 0;\n'
+          '\tif (PE_parse_boot_argn("ionvram", &miro_skip_nvram, sizeof(miro_skip_nvram)) && miro_skip_nvram == 0) {\n'
+          '\t\tIOLog("miro: IODTNVRAM::start bypassed (ionvram=0)\\n");\n'
+          '\t\treturn false;\n'
+          '\t}\n\n',
+          'IODTNVRAM::start bypassed')
+    print('miro-patch: IONVRAM bypass ->', _c[0])
+else:
+    print('miro-patch: IONVRAM.cpp not found (xnu-src/*/iokit/Kernel)')
