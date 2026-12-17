@@ -24,6 +24,9 @@ jobs:
   build:
     runs-on: macos-26
     timeout-minutes: 180
+    env:
+      # miro 用不到 Wi-Fi（ath12k 是 K90 的），全程跳过，省 1 分多钟和一堆报错
+      NO_WIFI: '1'
 
     steps:
       - name: 环境自检
@@ -36,6 +39,11 @@ jobs:
           brew install make || true
           command -v gmake || { echo "no gmake"; exit 1; }
           gmake --version | head -1
+          # xnu26/patches/01-Makefile.patch 里 SYSCTL_HW_PHYSICALCPU := $(shell nproc)，
+          # macOS 没有 nproc，make 拿不到数就变成 -j（空），make 会直接打 usage 退出
+          printf '#!/bin/sh\nsysctl -n hw.ncpu\n' | sudo tee /usr/local/bin/nproc >/dev/null
+          sudo chmod +x /usr/local/bin/nproc
+          nproc
 
       - name: 取内核源码树（已验证的提交，不是浮动 HEAD）
         run: |
