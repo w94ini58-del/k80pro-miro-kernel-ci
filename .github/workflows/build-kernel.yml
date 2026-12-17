@@ -33,6 +33,8 @@ jobs:
       NO_WIFI: '1'
 
     steps:
+      - uses: actions/checkout@v4
+
       - name: 环境自检
         run: |
           sw_vers
