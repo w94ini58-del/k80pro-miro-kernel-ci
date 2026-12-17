@@ -19,6 +19,10 @@ on:
         description: '跳过 ath12k Wi-Fi 驱动（miro 用不上，省时间）'
         default: '1'
         required: false
+      build_dsym:
+        description: '生产 dSYM 调试符号包'
+        default: '1'
+        required: false
 
 jobs:
   build:
@@ -82,7 +86,7 @@ jobs:
           MACHINE: ${{ inputs.machine }}
           KERNEL_CONFIG: ${{ inputs.kernel_config }}
           NO_WIFI: ${{ inputs.no_wifi }}
-          BUILD_DSYM: '0'
+          BUILD_DSYM: ${{ inputs.build_dsym }}
         run: ./xnu26/build-macos.sh
 
       - name: 收集产物
