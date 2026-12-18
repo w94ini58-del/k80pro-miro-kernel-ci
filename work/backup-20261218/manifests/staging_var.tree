@@ -1,0 +1,10 @@
+d 755 .
+d 755 ./private
+d 755 ./private/var
+d 755 ./private/var/db
+d 755 ./private/var/lib
+d 755 ./private/var/logs
+d 755 ./private/var/mobile
+d 755 ./private/var/root
+d 755 ./private/var/run
+d 755 ./private/var/tmp
